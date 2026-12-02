@@ -95,6 +95,9 @@ flowchart TD
     R --> S
 ```
 
+(Everything you see and read here from my robot training and stuff is still very early and there can and will be lots of changes)
+(And i use old laptops and a rasperry pi for the simulations so it will take its time)
+
 ### One step of one leg
 
 Every single leg move is planned on Itsy's **own model of the stairs** (edge positions from the ToF, heights it has felt with its feet) before anything moves:
