@@ -4,6 +4,8 @@
 
 Itsy is a 6-legged, 18-servo hexapod that roams the house like a pet: it maps the rooms with lidar, recognizes people and our cat, answers when you say "Itsy", climbs real stairs and drives itself to its charging dock when the battery runs low.
 
+**Contents:** [How it works](#how-it-works) · [Stair-climbing logic](#stair-climbing-logic) · [Status](#status) · [Design](#design) · [Why it needs all this hardware](#why-it-needs-all-this-hardware) · [Simulation results](#simulation-results) · [Bill of materials](#bill-of-materials)
+
 ![Itsy running the obstacle course in the MuJoCo simulation (real time)](docs/images/itsy_parcours.gif)
 
 *Current state after just 1 day of training in the simulation – still far from perfect, it will keep learning. It isnt learning everything from scratch but building up from my code.*
@@ -18,13 +20,135 @@ Itsy is a 6-legged, 18-servo hexapod that roams the house like a pet: it maps th
 | --- | --- |
 | ![Old stair gait](docs/images/itsy_stairs_old.gif) | ![New stair gait](docs/images/itsy_stairs_new.gif) |
 
-*Left: the old gait gets up mixed stairs up to 17.5 cm (up and down) in about 50 s, but it wobbles a lot and bangs its body and legs into the steps. Right: my new stair gait, rebuilt from scratch: one leg at a time, it plans every move on its own model of the stairs, only touches with the foot tips and always keeps the center of mass over the other feet. It is much slower on purpose – on a real robot falling down the stairs is not an option. Training currently at 14 cm steps, the goal is 17.5 cm (real house stairs).*
+*Left: the old gait gets up mixed stairs up to 17.5 cm (up and down) in about 50 s, but it wobbles a lot and bangs its body and legs into the steps. Right: my new stair gait, rebuilt from scratch: one leg at a time, it plans every move on its own model of the stairs, only touches with the foot tips and always keeps the center of mass over the other feet. It is much slower on purpose – on a real robot falling down the stairs is not an option. How it works is explained [below](#stair-climbing-logic).*
 
-![Itsy leg render with dimensions: coxa 60 mm, femur 157 mm, tibia 256 mm](docs/images/leg_render_dimensions.png)
+## How it works
 
-| Side | Top | Top, coxa at −75° |
-| --- | --- | --- |
-| ![Leg side view](docs/images/leg_side.png) | ![Leg top view](docs/images/leg_top.png) | ![Coxa turned to −75°](docs/images/leg_coxa_-75.png) |
+Itsy has two "brains" with clearly split jobs, so a slow or crashed Linux computer can never make it fall over.
+
+```mermaid
+flowchart LR
+    subgraph PI["Raspberry Pi 4 – brain (slow, smart)"]
+        LIDAR["LD19 lidar<br/>map of the house"]
+        CAM["Camera Module 3<br/>people, cat, objects"]
+        MIC["ReSpeaker<br/>wake word + direction"]
+        PLAN["Behaviour + memory<br/>where to go, what to do"]
+        LIDAR --> PLAN
+        CAM --> PLAN
+        MIC --> PLAN
+    end
+    subgraph ESP["ESP32-S3 – reflexes (fast, 125 Hz)"]
+        GAIT["Gait engine<br/>tripod / ripple / stair gait"]
+        IK["Inverse kinematics<br/>foot target → 3 joint angles"]
+        BAL["Balance<br/>IMU + foot load"]
+        GAIT --> IK
+        BAL --> IK
+    end
+    PLAN -- "UART: walk to x,y / climb / dock" --> GAIT
+    ESP -- "state, battery, falls" --> PLAN
+    IK -- "half-duplex servo bus,<br/>6 chains × 3 servos" --> SERVO["18× ST3215<br/>position + load + temp"]
+    SERVO -- "angle + load = foot feels the ground" --> BAL
+    IMU["BNO085 IMU"] --> BAL
+    TOF["2× VL53L1X ToF<br/>step ahead, edge below"] --> GAIT
+```
+
+1. **The Pi decides *what* to do.** It builds a lidar map of the house, recognizes people and the cat with the camera, listens for "Itsy" and remembers rooms and tricks. It only sends high-level commands to the ESP32: *walk to this point*, *climb the stairs*, *go to the dock*. Everything runs offline; an LLM is only used for talking.
+2. **The ESP32 decides *how* to move.** Every 8 ms it reads all 18 servos (angle + load) and the IMU, runs the gait, turns each foot target into three joint angles (inverse kinematics) and sends them over the servo bus. If the Pi stops answering, the ESP32 keeps Itsy standing safely.
+3. **The feet feel the ground.** The ST3215 servos report their load. When a swinging foot's load rises, the foot has touched something, so it stops right there instead of driving on to a fixed angle. That is what lets Itsy stand on uneven floors and on steps it has never measured.
+4. **Same code in simulation and on the robot.** The kinematics are shared between the MuJoCo simulation and the ESP32 firmware, so what the trainer learns in simulation (gait parameters, leg proportions) carries over to the real robot.
+
+### Power and charging
+
+```mermaid
+flowchart LR
+    BAT["3S2P Molicel P42A<br/>12.6 V, 8.4 Ah"] --> BMS["BMS 40 A"] --> F30["30 A main fuse"] --> SW["Anti-spark switch<br/>(emergency stop)"]
+    SW --> CAP["2200 µF buffer"] --> FB["Fuse block"]
+    FB -- "7.5 A per leg" --> LEGS["6 servo chains"]
+    FB -- "3 A" --> B1["5.1 V buck (EN)"] --> PI4["Raspberry Pi 4"]
+    FB -- "3 A" --> B2["5 V buck"] --> ESP32["ESP32-S3 + sensors"]
+    DOCK["Dock: 12.6 V charger<br/>pogo pins"] -- "belly contacts" --> ID["Ideal diode"] --> BMS
+    INA["INA226"] -. "battery level" .-> ESP32
+```
+
+The ESP32 has its own supply and can switch the Pi off through the EN pin of its converter, so it can always shut the Pi down cleanly when the battery gets low. When the INA226 reports a low battery, the Pi plans a route to the dock on its map, and Itsy walks onto the pogo pins under its belly. The ideal diode lets current only flow *into* Itsy, so the belly contacts are never live.
+
+## Stair-climbing logic
+
+Stairs are the hardest thing Itsy does and the main design goal: getting up a normal house staircase (17.5 cm steps) on its own, without ever falling. Speed does not count at all – a robot that is up in 5 s but falls back down 1 time in 20 is useless.
+
+The stair gait only uses what the real robot will have: **servo angles, IMU, load at the foot tips and the forward ToF sensor**. Its position comes from leg odometry (where the loaded feet are, outliers removed), not from the simulator.
+
+### The order of the legs
+
+Only one leg moves at a time; the other five always hold the body.
+
+```mermaid
+flowchart TD
+    A([Start at the bottom]) --> S{"ToF: is there<br/>a step ahead?"}
+    S -- no --> TOP([Up – stand and wait])
+    S -- "yes: add it to my<br/>stair model" --> F["Front legs up, one after the other.<br/>The first one MEASURES the step height by feel"]
+    F --> CHK{"Both front feet<br/>agree within 1.5 cm?"}
+    CHK -- no --> RE["Feel again,<br/>take the median"] --> M
+    CHK -- yes --> M["Middle feet move up to the edge,<br/>then step up"]
+    M --> B["Body forward and parallel to the stairs,<br/>as far as it is still safe"]
+    B --> R["Rear feet close to the edge,<br/>then step up"]
+    R --> S
+```
+
+### One step of one leg
+
+Every single leg move is planned on Itsy's **own model of the stairs** (edge positions from the ToF, heights it has felt with its feet) before anything moves:
+
+```mermaid
+flowchart TD
+    G["Candidate foot positions on the next step:<br/>a grid between the edge and the next riser"] --> P["Planner searches body pose (height, pitch, yaw, x)<br/>+ foot target together"]
+    P --> OK{"Check on the stair model:<br/>• foot reachable<br/>• centre of mass inside the other feet, with margin<br/>• nothing but foot tips touches anything (1 cm margin)"}
+    OK -- "no plan" --> MR["Make room: the foot that is most in the way<br/>moves forward on its own step, then retry"] --> P
+    OK -- "best plan" --> BODY["Shift the body to the planned pose first"]
+    BODY --> LIFT["Lift: first BACK from the edge and UP,<br/>only then forward"]
+    LIFT --> BUMP{"Tip bumps into<br/>the riser?"}
+    BUMP -- yes --> HIGH["Back off 3 cm, go 2 cm higher,<br/>try again (max 3×)"] --> LIFT
+    BUMP -- no --> DOWN["Lower slowly until the foot load says 'ground'"]
+    DOWN --> LEARN["Store where the foot really is<br/>and how high the step really was"]
+```
+
+In short, as pseudocode:
+
+```python
+while stairs_ahead():                      # forward ToF sees another riser
+    add_step_to_model(height=median_of_heights_felt_so_far)
+    for leg in front_legs:  step_up(leg, measure=True)   # first foot feels the real height
+    move_middle_and_rear_feet_to_edge()
+    for leg in middle_legs: step_up(leg)
+    body_forward_while_safe()
+    for leg in rear_legs:   step_up(leg)
+
+def step_up(leg):
+    plan = search(body_pose, foot_target)   # reach + centre of mass + only-foot-tips-touch, on own model
+    if not plan: make_room(); retry()
+    move_body(plan.pose)
+    lift_back_and_up(leg); swing_forward(leg)
+    if tip_bumped: back_off(); go_higher(); retry()   # max 3 times
+    lower_until_load(leg)                  # servo load = foot is on the step
+    remember_real_foot_position(leg)
+```
+
+**Safety details that make it calm:**
+
+- **Slip detection:** if a standing foot drifts more than 2.2 cm from where leg odometry expects it, Itsy notices, updates where that foot is, lowers its body and looks again before the next move.
+- **Height memory:** each new step is first assumed to be as high as the median of the steps so far; the first front foot then corrects it by feel.
+- **Smooth everything:** body and feet move along smoothed paths with speed limits (start values: swing 16 cm/s, touch-down 5 cm/s, body 7 cm/s), and the servo commands are rate-limited.
+- **Tilt and position correction:** a slow integral controller keeps the body at the planned height and pitch using the IMU, so it doesn't sag when servos warm up.
+
+### How it learns the stairs
+
+37 numbers decide the gait: how far from the edge the feet go, how high they swing, safety margins, body height and pitch, how often the rear feet step closer, and so on. A trainer tunes them in simulation, starting at 8 cm steps and raising the height in 2 cm steps up to 17.5 cm:
+
+- The Raspberry Pi and one laptop core try **big** changes, the other cores fine-tune the current best.
+- A challenger only wins if it climbs **at least as many stairs, falls no more often, is clearly better on the same stairs, and confirms it on new, random stairs.** Speed never counts.
+- The devices sync over GitHub every 10 minutes and test each other's champion like any other challenger.
+
+Training has now reached the 17.5 cm level (real house stairs) on the laptop.
 
 ## Status
 
@@ -35,6 +159,14 @@ Itsy is a 6-legged, 18-servo hexapod that roams the house like a pet: it maps th
 | Body, electronics, firmware | Next |
 
 ## Design
+
+![Itsy leg, isometric view](docs/images/leg_iso.png)
+
+![Itsy leg render with dimensions: coxa 60 mm, femur 157 mm, tibia 256 mm](docs/images/leg_render_dimensions.png)
+
+| Side | Top | Top, coxa at −75° |
+| --- | --- | --- |
+| ![Leg side view](docs/images/leg_side.png) | ![Leg top view](docs/images/leg_top.png) | ![Coxa turned to −75°](docs/images/leg_coxa_-75.png) |
 
 - **Size:** about 2.7 kg, body 30 × 16 cm
 - **Legs:** 3D-printed PETG, TPU feet. Coxa 60 mm, femur 157 mm, tibia 256 mm (axis to axis / foot tip)
@@ -91,7 +223,7 @@ The leg proportions come from simulation: 1.4× longer legs were the best all-ro
 | Sprint 6 m | 12.1 s (ripple gait, new legs; usually 13.5–15 s) |
 | Obstacle course | 18.9 s (tripod gait, new legs, no falls) |
 | Mixed stairs up to 17.5 cm | 25.5 s (old legs), ~50 s with new legs and real servo speed |
-| Careful stair gait (new) | stairs up to 14 cm, every step planned, training towards 17.5 cm |
+| Careful stair gait (new) | every step planned, training has reached 17.5 cm steps |
 | Block climb | 28 cm, 40.3 s (old legs) |
 | Self-righting | recovers from 45–75° tilt |
 
@@ -108,7 +240,19 @@ Training runs around the clock on my laptop, the Raspberry Pi and two old laptop
 
 ## Bill of materials
 
-See [docs/bom.csv](docs/bom.csv). Total about $980 (Raspberry Pi 4, TPU filament and the 3D printer not included). (Kisses if you actually read this)
+Full list with shop links, quantities and prices: **[docs/bom.md](docs/bom.md)** (also as [docs/bom.csv](docs/bom.csv)).
+
+| Category | CHF | USD |
+| --- | ---: | ---: |
+| Actuators (19× ST3215, bus adapter, cables) | 315 | 387 |
+| Electronics (ESP32-S3, microSD, INA226, OLED eyes, protoboard) | 39 | 48 |
+| Sensors (BNO085, 2× VL53L1X, LD19 lidar, camera, mic array, speaker) | 208 | 256 |
+| Power (6× P42A, BMS, fuses, switch, buck converters, wiring) | 135 | 166 |
+| Charging dock (charger, pogo pins, ideal diode, ESP32-C3, OLED) | 38 | 47 |
+| Mechanics (PETG, bearings, screws + inserts) | 60 | 74 |
+| **Total** | **795** | **≈ 978** |
+
+Prices from Nov 2026 at about 1.23 USD per CHF. Not included because I already have them: Raspberry Pi 4, Pi cooler, TPU filament (CHF 20) and the 3D printer. (Kisses if you actually read this)
 
 ## License and sharing
 
