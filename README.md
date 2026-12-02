@@ -22,6 +22,14 @@ Itsy is a 6-legged, 18-servo hexapod that roams the house like a pet: it maps th
 
 *Left: the old gait gets up mixed stairs up to 17.5 cm (up and down) in about 50 s, but it wobbles a lot and bangs its body and legs into the steps. Right: my new stair gait, rebuilt from scratch: one leg at a time, it plans every move on its own model of the stairs, only touches with the foot tips and always keeps the center of mass over the other feet. It is much slower on purpose – on a real robot falling down the stairs is not an option. How it works is explained [below](#stair-climbing-logic).*
 
+### New stair gait on different step heights
+
+| 10 cm steps | 17.5 cm steps, try 1 | 17.5 cm steps, try 2 |
+| --- | --- | --- |
+| ![New stair gait on 10 cm steps](docs/images/itsy_stairs_new_10cm.gif) | ![New stair gait on 17.5 cm steps, try 1](docs/images/itsy_stairs_new_17.5cm_try1.gif) | ![New stair gait on 17.5 cm steps, try 2](docs/images/itsy_stairs_new_17.5cm_try2.gif) |
+
+*17.5 cm is the height of real house stairs and the goal of the stair training.*
+
 ## How it works
 
 Itsy has two "brains" with clearly split jobs, so a slow or crashed Linux computer can never make it fall over.

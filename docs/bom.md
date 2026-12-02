@@ -39,7 +39,7 @@ Prices are from my parts list in CHF (Nov 2026), converted at about **1.23 USD p
 | Part | Qty | CHF / pc | CHF | Link | Note |
 | --- | ---: | ---: | ---: | --- | --- |
 | BNO085 IMU | 1 | 25.00 | 25.00 | [Bastelgarage (search)](https://www.bastelgarage.ch/index.php?route=product/search&search=BNO085) | Balance. |
-| VL53L1X ToF sensor | 2 | 4.00 | 8.00 | [AliExpress (search)](https://www.aliexpress.com/w/wholesale-vl53l1x.html) | 1× forward (steps), 1× down at an angle (edge detection). |
+| VL53L1X ToF sensor | 2(+4) | 4.00 | 8.00 | [AliExpress (search)](https://www.aliexpress.com/w/wholesale-vl53l1x.html) | 1× forward (steps), 1× down at an angle (edge detection). +4 optional, not in the total. |
 | LDROBOT LD19 360° lidar | 1 | 60.00 | 60.00 | [AliExpress (search)](https://www.aliexpress.com/w/wholesale-ldrobot-ld19.html) | Map of the house. Price approx. |
 | Raspberry Pi Camera Module 3 Wide (120°) | 1 | 38.00 | 38.00 | [Digitec](https://www.digitec.ch/en/s1/product/raspberry-pi-camera-module-3-wide-angle-120-camera-electronics-modules-24041966) | Official module, clones often have driver trouble. |
 | ReSpeaker USB Mic Array v2.0 | 1 | 73.00 | 73.00 | [RS Switzerland](https://ch.rs-online.com/web/p/entwicklungstools-sensorik/1743287) · alt. [OpenELAB](https://openelab.io/de/products/respeaker-usb-mic-array) | Direction of the voice. Currently out of stock at RS. |
