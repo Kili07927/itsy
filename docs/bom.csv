@@ -10,7 +10,7 @@ Electronics,OLED 0.96in SSD1306 (eyes),2,3.00,6.00,7.38,buy,https://www.aliexpre
 Electronics,Raspberry Pi 4 (4 GB),1,0.00,0.00,0.00,owned,
 Electronics,Heatsink + fan for Pi 4,1,5.00,0.00,0.00,owned,
 Sensors,BNO085 IMU,1,25.00,25.00,30.75,buy,https://www.bastelgarage.ch/index.php?route=product/search&search=BNO085
-Sensors,VL53L1X ToF sensor,2,4.00,8.00,9.84,buy,https://www.aliexpress.com/w/wholesale-vl53l1x.html
+Sensors,VL53L1X ToF sensor,2(+4 optionally),4.00,8.00,9.84,buy,https://www.aliexpress.com/w/wholesale-vl53l1x.html
 Sensors,LDROBOT LD19 360° lidar,1,60.00,60.00,73.80,buy,https://www.aliexpress.com/w/wholesale-ldrobot-ld19.html
 Sensors,Raspberry Pi Camera Module 3 Wide,1,38.00,38.00,46.74,buy,https://www.digitec.ch/en/s1/product/raspberry-pi-camera-module-3-wide-angle-120-camera-electronics-modules-24041966
 Sensors,ReSpeaker USB Mic Array v2.0,1,73.00,73.00,89.79,buy,https://ch.rs-online.com/web/p/entwicklungstools-sensorik/1743287
